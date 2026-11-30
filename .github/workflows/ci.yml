@@ -215,7 +215,7 @@ jobs:
       # exits 1 with "Failed to find package 'tools'" on current GH runners.
       - uses: android-actions/setup-android@v4
         with:
-          packages: platform-tools
+          packages: platform-tools platforms;android-37.1
 
       - uses: gradle/actions/setup-gradle@v6
 
