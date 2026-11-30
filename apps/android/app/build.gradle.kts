@@ -11,7 +11,11 @@ android {
     // 37 because Compose BOM 2026.08.00's artifacts require compiling against
     // API 37 or later (androidx.compose.* 1.12.0) -- this is a compile-time-only
     // change and does not affect targetSdk/minSdk runtime behavior.
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "com.contactlogo"
