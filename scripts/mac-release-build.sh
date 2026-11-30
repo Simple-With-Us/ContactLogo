@@ -210,7 +210,8 @@ build_and_stage() {
   rm -rf "$APP_BUNDLE" "$derived"
   local arch_args=()
   if [[ "${CONTACTLOGO_UNIVERSAL:-1}" == "1" ]]; then
-    arch_args=(-arch arm64 -arch x86_64)
+    # A concrete runner destination can narrow the Release build to its active slice.
+    arch_args=(-destination 'generic/platform=macOS' 'ARCHS=arm64 x86_64' ONLY_ACTIVE_ARCH=NO)
   fi
   local sentry_args=()
   [[ -n "${SENTRY_DSN:-}" ]] && sentry_args=(SENTRY_DSN="$SENTRY_DSN")
