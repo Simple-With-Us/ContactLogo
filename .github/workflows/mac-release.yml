@@ -146,7 +146,6 @@ jobs:
           xcodegen --version
 
       - name: Download Sparkle tools
-        if: steps.gate.outputs.publish == 'true'
         run: |
           set -euo pipefail
           sparkle_version="$(awk '/url: https:\/\/github.com\/sparkle-project\/Sparkle/{found=1} found && /from:/{gsub(/"/,"",$2); print $2; exit}' project.yml)"
@@ -154,6 +153,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/sparkle-tools"
           curl -fsSL "https://github.com/sparkle-project/Sparkle/releases/download/${sparkle_version}/Sparkle-${sparkle_version}.tar.xz" \
             -o "$RUNNER_TEMP/sparkle.tar.xz"
+          # Pin the archive used by both the production and credential-free appcast paths.
+          [ "$sparkle_version" = 2.10.1 ] || { echo "::error::Update the pinned Sparkle tools digest for $sparkle_version"; exit 1; }
+          echo "1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27  $RUNNER_TEMP/sparkle.tar.xz" | shasum -a 256 -c -
           tar -xf "$RUNNER_TEMP/sparkle.tar.xz" -C "$RUNNER_TEMP/sparkle-tools"
           top="$(tar -tf "$RUNNER_TEMP/sparkle.tar.xz" | head -1 | cut -d/ -f1)"
           [ -x "$RUNNER_TEMP/sparkle-tools/$top/bin/generate_appcast" ] || {
@@ -168,6 +170,32 @@ jobs:
       - name: Build and verify the bundle (not publishing)
         if: steps.gate.outputs.publish != 'true'
         run: CONTACTLOGO_ALLOW_ADHOC_VALIDATION=1 scripts/mac-release-build.sh --build-only
+
+      - name: Verify the Apple Silicon appcast (fixture only)
+        if: steps.gate.outputs.publish != 'true'
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$(mktemp -d "$RUNNER_TEMP/contactlogo-appcast.XXXXXX")"
+          trap 'rm -rf "$work"' EXIT
+          /usr/bin/ditto dist/ContactLogo.app "$work/ContactLogo.app"
+          cat > "$work/fixture-key.swift" <<'SWIFT'
+          import CryptoKit
+          import Foundation
+          let key = Curve25519.Signing.PrivateKey()
+          let directory = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+          try key.rawRepresentation.base64EncodedString().write(to: directory.appendingPathComponent("seed"), atomically: true, encoding: .utf8)
+          try key.publicKey.rawRepresentation.base64EncodedString().write(to: directory.appendingPathComponent("public"), atomically: true, encoding: .utf8)
+          SWIFT
+          /usr/bin/swift "$work/fixture-key.swift" "$work"
+          plist="$work/ContactLogo.app/Contents/Info.plist"
+          public_key="$(cat "$work/public")"
+          /usr/libexec/PlistBuddy -c "Set :SUPublicEDKey $public_key" "$plist" 2>/dev/null \
+            || /usr/libexec/PlistBuddy -c "Add :SUPublicEDKey string $public_key" "$plist"
+          /usr/bin/codesign --force --sign - "$work/ContactLogo.app"
+          /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$work/ContactLogo.app" "$work/ContactLogo.zip"
+          SPARKLE_ED_PRIVATE_KEY="$(cat "$work/seed")" scripts/make_appcast.sh "$work/ContactLogo.zip" https://example.invalid/ "$work/feed"
+          echo "The pinned Sparkle generator produced an arm64-restricted appcast."
 
       - name: Import the Developer ID certificate into a throwaway keychain
         if: steps.gate.outputs.publish == 'true'
