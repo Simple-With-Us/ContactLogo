@@ -111,6 +111,15 @@ public struct ReviewQueueStore: Sendable {
 
     public func currentChangeToken() -> Data? { tokenProvider() }
 
+    /// `currentChangeToken()` on the cooperative pool.  The live provider
+    /// creates a `CNContactStore`, whose init sets up XPC synchronously;
+    /// `ReviewSession` is `@MainActor`, so async callers must use this to
+    /// keep that work off the main thread (Sentry CONTACTLOGO-T).
+    public func currentChangeTokenOffMain() async -> Data? {
+        let provider = tokenProvider
+        return await Task.detached(priority: .userInitiated) { provider() }.value
+    }
+
     /// Live Contacts.framework token.  Nil when the framework is absent or
     /// the store has no history yet — `loadFresh` then treats two nils as a
     /// match (cannot prove staleness) and a nil/non-nil pair as a mismatch.

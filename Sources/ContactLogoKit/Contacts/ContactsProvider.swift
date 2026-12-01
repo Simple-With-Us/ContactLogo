@@ -150,7 +150,14 @@ import Contacts
 
 /// Contacts.framework-backed provider (macOS / iOS).
 public final class CNContactsProvider: ContactsProvider, @unchecked Sendable {
-    private let store = CNContactStore()
+    /// Created on first use, never in `init`.  `CNContactStore()` sets up
+    /// its XPC connection to contactsd synchronously, and `ReviewSession` is
+    /// `@MainActor`, so a stored `= CNContactStore()` initializer ran that
+    /// setup on the main thread whenever the session built a provider —
+    /// a fully-blocked launch hang (Sentry CONTACTLOGO-T).  Every access
+    /// below happens inside an `offMain` hop, so the store is born off-main.
+    private let storeBox = LazyContactStore()
+    private var store: CNContactStore { storeBox.get() }
     /// One identifier-only pass, reused by `visibleContactCount()`,
     /// `visibleContactCountIsExact()`, and `visibleContactCountSnapshot()`
     /// on this instance.  Cold launch calls the snapshot twice.
@@ -202,7 +209,16 @@ public final class CNContactsProvider: ContactsProvider, @unchecked Sendable {
     }
 
     public func requestAccess() async throws -> Bool {
-        try await store.requestAccess(for: .contacts)
+        // CONTACTLOGO-T — touching `store` creates the CNContactStore, so do
+        // it on the cooperative pool rather than the caller's (main) actor.
+        let task = Task.detached(priority: .userInitiated) { [self] () async throws -> Bool in
+            try await store.requestAccess(for: .contacts)
+        }
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
     }
 
     /// iOS 18+ exposes `CNAuthorizationStatus.limited` directly.  Earlier
@@ -433,10 +449,12 @@ public final class CNContactsProvider: ContactsProvider, @unchecked Sendable {
     /// One contact by identifier, for per-row Retry without re-enumerating the
     /// address book.
     public func fetchCandidate(id: String) async -> ContactIdentity? {
-        guard let contact = try? store.unifiedContact(withIdentifier: id, keysToFetch: Self.keys) else {
-            return nil
+        await offMain { [self] in
+            guard let contact = try? store.unifiedContact(withIdentifier: id, keysToFetch: Self.keys) else {
+                return nil
+            }
+            return Self.identity(from: contact)
         }
-        return Self.identity(from: contact)
     }
 
     private static func identity(from contact: CNContact) -> ContactIdentity? {
@@ -530,23 +548,52 @@ public final class CNContactsProvider: ContactsProvider, @unchecked Sendable {
     }
 
     public func imageData(forContactID id: String) async throws -> Data? {
-        try mutableContact(id: id).imageData
+        try await offMainThrowing { [self] in
+            try mutableContact(id: id).imageData
+        }
     }
 
     public func setImage(_ data: Data, forContactID id: String) async throws {
-        let contact = try mutableContact(id: id)
-        contact.imageData = data
-        let save = CNSaveRequest()
-        save.update(contact)
-        try store.execute(save)
+        try await offMainThrowing { [self] in
+            let contact = try mutableContact(id: id)
+            contact.imageData = data
+            let save = CNSaveRequest()
+            save.update(contact)
+            try store.execute(save)
+        }
     }
 
     public func removeImage(forContactID id: String) async throws {
-        let contact = try mutableContact(id: id)
-        contact.imageData = nil
-        let save = CNSaveRequest()
-        save.update(contact)
-        try store.execute(save)
+        try await offMainThrowing { [self] in
+            let contact = try mutableContact(id: id)
+            contact.imageData = nil
+            let save = CNSaveRequest()
+            save.update(contact)
+            try store.execute(save)
+        }
+    }
+}
+
+/// Thread-safe, create-once holder for the provider's `CNContactStore`.
+/// `lazy var` is not safe under concurrent first access, and the provider is
+/// `@unchecked Sendable`, so creation is serialized with a lock.
+final class LazyContactStore: @unchecked Sendable {
+    private let lock = NSLock()
+    private var instance: CNContactStore?
+
+    /// True once `get()` has created the store.  Tests use this to prove
+    /// `CNContactsProvider.init()` no longer creates it.
+    var isCreated: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return instance != nil
+    }
+
+    func get() -> CNContactStore {
+        lock.lock(); defer { lock.unlock() }
+        if let instance { return instance }
+        let created = CNContactStore()
+        instance = created
+        return created
     }
 }
 #endif

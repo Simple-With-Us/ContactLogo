@@ -566,7 +566,7 @@ public final class ReviewSession: ObservableObject {
             // grant `currentHistoryToken` blocks this MainActor on its own
             // implicit authorization request (CONTACTLOGO-Q app hang).
             // Still captured before matching, per the comment above.
-            scanChangeToken = queueStore.currentChangeToken()
+            scanChangeToken = await queueStore.currentChangeTokenOffMain()
             // 2026-09-21 follow-up — finer-grained authorization view so
             // the iOS UI can render a blocking banner on pre-iOS-18 too.
             // The simpler `limitedAccessGranted` Bool is kept for callers
@@ -829,7 +829,7 @@ public final class ReviewSession: ObservableObject {
         refreshUndoHistory()
         // Apply mutated the contact store.  Restamp so the remaining queue
         // is not discarded as stale on the next launch.
-        scanChangeToken = queueStore.currentChangeToken()
+        scanChangeToken = await queueStore.currentChangeTokenOffMain()
         _ = persistReviewQueue()
         stage = .review
         #endif
@@ -871,7 +871,7 @@ public final class ReviewSession: ObservableObject {
             do {
                 try await log.restore(batchID: batchID, using: provider)
                 try log.deleteBatch(batchID)
-                scanChangeToken = queueStore.currentChangeToken()
+                scanChangeToken = await queueStore.currentChangeTokenOffMain()
                 _ = persistReviewQueue()
             } catch {
                 lastError = .undoFailed(batchID: batchID, underlying: error.localizedDescription)
@@ -907,7 +907,7 @@ public final class ReviewSession: ObservableObject {
             }
         }
         refreshUndoHistory()
-        scanChangeToken = queueStore.currentChangeToken()
+        scanChangeToken = await queueStore.currentChangeTokenOffMain()
         _ = persistReviewQueue()
         #endif
     }
