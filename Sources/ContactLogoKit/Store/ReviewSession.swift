@@ -416,6 +416,121 @@ public final class ReviewSession: ObservableObject {
         recordScanTelemetry?(report)
     }
 
+    /// Output of the per-contact classification pass in `scanAndMatch`.
+    struct ContactClassification: Sendable {
+        var businessTargets: [ContactIdentity] = []
+        var affiliatedTargets: [ContactIdentity] = []
+        var protectedCount = 0
+        // 2026-09-21 — sample 20 dropped contacts with their drop reason
+        // so the user can see in Diagnostic view what the engine
+        // decided and why.
+        var droppedSamples: [DroppedContactSample] = []
+    }
+
+    /// Runs `classifyContacts` on the cooperative pool, not on the caller's
+    /// executor (CONTACTLOGO-W).  An `async` call alone is not a thread hop;
+    /// the detached task is.  Cancelling the caller cancels the detached task.
+    nonisolated static func classifyOffMain(
+        _ contacts: [ContactIdentity],
+        pipeline: MatchPipeline,
+        skipPhotos: Bool
+    ) async -> ContactClassification {
+        let task = Task.detached(priority: .userInitiated) {
+            ReviewSession.classifyContacts(contacts, pipeline: pipeline, skipPhotos: skipPhotos)
+        }
+        return await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
+    /// Splits contacts into business / affiliated targets.  Synchronous and
+    /// regex-heavy — never call it on the main actor; use `classifyOffMain`.
+    nonisolated static func classifyContacts(
+        _ contacts: [ContactIdentity],
+        pipeline: MatchPipeline,
+        skipPhotos: Bool
+    ) -> ContactClassification {
+        var businessTargets: [ContactIdentity] = []
+        var affiliatedTargets: [ContactIdentity] = []
+        var protectedCount = 0
+        var droppedSamples: [SampleDroppedContact] = []
+
+        for (index, c) in contacts.enumerated() {
+            // Cooperative cancellation: the hop forwards the caller's
+            // cancellation to this detached task, so stop walking early.
+            if index % 256 == 0 && Task.isCancelled { break }
+            let klass = pipeline.classify(c)
+            if klass == .businessCard {
+                if !(skipPhotos && c.hasImage) {
+                    businessTargets.append(c)
+                } else if droppedSamples.count < 20 {
+                    droppedSamples.append(SampleDroppedContact(
+                        contactID: c.id,
+                        displayName: c.displayName,
+                        reason: "Business card with existing photo (Skip Photos)",
+                        givenName: c.givenName,
+                        familyName: c.familyName,
+                        organization: c.organization
+                    ))
+                }
+            } else if klass == .person {
+                if c.hasImage {
+                    // People with existing headshots are NEVER logo targets,
+                    // regardless of skipPhotos setting.
+                    protectedCount += 1
+                    if droppedSamples.count < 20 {
+                        droppedSamples.append(SampleDroppedContact(
+                            contactID: c.id,
+                            displayName: c.displayName,
+                            reason: "Person with existing photo",
+                            givenName: c.givenName,
+                            familyName: c.familyName,
+                            organization: c.organization
+                        ))
+                    }
+                } else if pipeline.affiliation(for: c) != nil {
+                    affiliatedTargets.append(c)
+                } else {
+                    protectedCount += 1
+                    if droppedSamples.count < 20 {
+                        droppedSamples.append(SampleDroppedContact(
+                            contactID: c.id,
+                            displayName: c.displayName,
+                            reason: (c.organization ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+                                ? "Person with no org / work email / brand-tail"
+                                : "Person whose org is a role or generic word (not a business name)",
+                            givenName: c.givenName,
+                            familyName: c.familyName,
+                            organization: c.organization
+                        ))
+                    }
+                }
+            } else if klass == .nonBrand {
+                // PR #102 review — generic non-brand names ("Hospital",
+                // "Gift Card", printers) are dropped too; sample them so
+                // the Diagnostic screen can explain that category.
+                if droppedSamples.count < 20 {
+                    droppedSamples.append(SampleDroppedContact(
+                        contactID: c.id,
+                        displayName: c.displayName,
+                        reason: "Generic non-brand name (e.g. Hospital, Gift Card, printer)",
+                        givenName: c.givenName,
+                        familyName: c.familyName,
+                        organization: c.organization
+                    ))
+                }
+            }
+        }
+        return ContactClassification(
+            businessTargets: businessTargets,
+            affiliatedTargets: affiliatedTargets,
+            protectedCount: protectedCount,
+            droppedSamples: droppedSamples
+        )
+    }
+
     /// Returns true when matching ran to completion, false otherwise.  A
     /// cancelled run that finished some rows publishes them as the queue and
     /// sets `lastError = .scanIncomplete`; a thrown scan sets `.scanFailed`.
@@ -479,82 +594,24 @@ public final class ReviewSession: ObservableObject {
             totalScannedCount = contacts.count
             names = Dictionary(contacts.map { ($0.id, $0.displayName) }, uniquingKeysWith: { first, _ in first })
             let pipeline = configuredPipeline()
-            // 2026-09-21 — sample 20 dropped contacts with their drop reason
-            // so the user can see in Diagnostic view what the engine
-            // decided and why.
-            var droppedSamples: [SampleDroppedContact] = []
             // Default off: a business card with a photo stays in the queue as
             // `replace-existing` (MATCHING-ENGINE section 1, CONTACTLOGO.md:53).
             let skipPhotos = settings?.skipContactsWithExistingPhoto ?? false
 
-            var businessTargets: [ContactIdentity] = []
-            var affiliatedTargets: [ContactIdentity] = []
-            var protectedCount = 0
-
-            for c in contacts {
-                let klass = pipeline.classify(c)
-                if klass == .businessCard {
-                    if !(skipPhotos && c.hasImage) {
-                        businessTargets.append(c)
-                    } else if droppedSamples.count < 20 {
-                        droppedSamples.append(SampleDroppedContact(
-                            contactID: c.id,
-                            displayName: c.displayName,
-                            reason: "Business card with existing photo (Skip Photos)",
-                            givenName: c.givenName,
-                            familyName: c.familyName,
-                            organization: c.organization
-                        ))
-                    }
-                } else if klass == .person {
-                    if c.hasImage {
-                        // People with existing headshots are NEVER logo targets,
-                        // regardless of skipPhotos setting.
-                        protectedCount += 1
-                        if droppedSamples.count < 20 {
-                            droppedSamples.append(SampleDroppedContact(
-                                contactID: c.id,
-                                displayName: c.displayName,
-                                reason: "Person with existing photo",
-                                givenName: c.givenName,
-                                familyName: c.familyName,
-                                organization: c.organization
-                            ))
-                        }
-                    } else if pipeline.affiliation(for: c) != nil {
-                        affiliatedTargets.append(c)
-                    } else {
-                        protectedCount += 1
-                        if droppedSamples.count < 20 {
-                            droppedSamples.append(SampleDroppedContact(
-                                contactID: c.id,
-                                displayName: c.displayName,
-                                reason: (c.organization ?? "").trimmingCharacters(in: .whitespaces).isEmpty
-                                    ? "Person with no org / work email / brand-tail"
-                                    : "Person whose org is a role or generic word (not a business name)",
-                                givenName: c.givenName,
-                                familyName: c.familyName,
-                                organization: c.organization
-                            ))
-                        }
-                    }
-                } else if klass == .nonBrand {
-                    // PR #102 review — generic non-brand names ("Hospital",
-                    // "Gift Card", printers) are dropped too; sample them so
-                    // the Diagnostic screen can explain that category.
-                    if droppedSamples.count < 20 {
-                        droppedSamples.append(SampleDroppedContact(
-                            contactID: c.id,
-                            displayName: c.displayName,
-                            reason: "Generic non-brand name (e.g. Hospital, Gift Card, printer)",
-                            givenName: c.givenName,
-                            familyName: c.familyName,
-                            organization: c.organization
-                        ))
-                    }
-                }
-            }
-            sampleDroppedContacts = droppedSamples
+            // CONTACTLOGO-W — classification runs NameNormalizer's regex
+            // passes several times per contact.  `ReviewSession` is
+            // @MainActor, so running this loop inline blocked the main thread
+            // for seconds on a large address book (fatal app hang).  Hop to
+            // the cooperative pool, as CL-205 did for the enumeration.
+            let classification = await Self.classifyOffMain(
+                contacts,
+                pipeline: pipeline,
+                skipPhotos: skipPhotos
+            )
+            let businessTargets = classification.businessTargets
+            let affiliatedTargets = classification.affiliatedTargets
+            let protectedCount = classification.protectedCount
+            sampleDroppedContacts = classification.droppedSamples
 
             protectedPersonCount = protectedCount
             businessTargetsCount = businessTargets.count

@@ -257,6 +257,31 @@ final class LaunchEnumerationExecutorTests: XCTestCase {
     // MARK: - Helpers
 
     /// Extracts a function body by brace-matching from its declaration.
+    /// CONTACTLOGO-W — the per-contact classification pass runs
+    /// NameNormalizer's regexes several times per contact.  Inline in the
+    /// @MainActor `scanAndMatch()` it blocked the main thread past the 2 s
+    /// watchdog on a large address book.  It must go through the detached hop.
+    func testScanClassificationRunsOffTheMainActor() throws {
+        let text = try source("Sources/ContactLogoKit/Store/ReviewSession.swift")
+        let body = try XCTUnwrap(Self.funcBody("public func scanAndMatch() async -> Bool", in: text))
+
+        XCTAssertTrue(
+            body.contains("classifyOffMain("),
+            "scanAndMatch() must classify contacts through classifyOffMain; ReviewSession is @MainActor"
+        )
+        XCTAssertFalse(
+            body.contains("pipeline.classify("),
+            "pipeline.classify runs regex normalization and must not be called inline on the MainActor"
+        )
+        XCTAssertFalse(
+            body.contains("pipeline.affiliation("),
+            "pipeline.affiliation runs regex normalization and must not be called inline on the MainActor"
+        )
+
+        let hop = try XCTUnwrap(Self.funcBody("nonisolated static func classifyOffMain(", in: text))
+        XCTAssertTrue(hop.contains("Task.detached"), "classifyOffMain must hop to the cooperative pool")
+    }
+
     private static func funcBody(_ signature: String, in text: String) -> String? {
         // `.backwards`: the protocol's default extension and the concrete
         // override can share a signature, and the override is the later one.
