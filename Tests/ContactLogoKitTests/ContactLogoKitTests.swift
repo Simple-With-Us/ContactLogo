@@ -973,6 +973,31 @@ final class RetryMatchTests: XCTestCase {
         XCTAssertEqual(session.notFound[1].exhaustedLabel, "No logo found")
     }
 
+    /// CONTACTLOGO-V — buckets are cached, so they must track every kind of
+    /// `results` mutation (replace, element assignment, in-place edit).
+    func testCachedBucketsTrackResultsMutations() {
+        let session = ReviewSession()
+        let high = MatchResult(contactID: "h", contactClass: .businessCard, candidates: [], confidence: .high)
+        let medium = MatchResult(contactID: "m", contactClass: .businessCard, candidates: [], confidence: .medium)
+        let low = MatchResult(contactID: "l", contactClass: .businessCard, candidates: [], confidence: .low)
+        session.results = [high, medium, low, retryableResult(id: "r")]
+        XCTAssertEqual(session.autoAccepted.map(\.contactID), ["h"])
+        XCTAssertEqual(session.needsReview.map(\.contactID), ["m", "l"])
+        XCTAssertEqual(session.notFound.map(\.contactID), ["r"])
+        XCTAssertEqual(session.needsRetry.map(\.contactID), ["r"])
+
+        session.results[1] = MatchResult(contactID: "m", contactClass: .businessCard, candidates: [], confidence: .high)
+        XCTAssertEqual(session.autoAccepted.map(\.contactID), ["h", "m"])
+        XCTAssertEqual(session.needsReview.map(\.contactID), ["l"])
+
+        session.results[3].sourceErrors = []
+        XCTAssertTrue(session.needsRetry.isEmpty)
+        XCTAssertEqual(session.notFound.map(\.contactID), ["r"])
+
+        session.results = []
+        XCTAssertTrue(session.autoAccepted.isEmpty && session.needsReview.isEmpty && session.notFound.isEmpty)
+    }
+
     func testRetryMatchReplacesTheRow() async {
         let session = ReviewSession()
         session.results = [retryableResult()]

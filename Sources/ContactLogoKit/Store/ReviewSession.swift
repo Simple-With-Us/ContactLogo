@@ -31,13 +31,23 @@ public final class ReviewSession: ObservableObject {
     /// cellular; higher values trip the per-process `NSURLSession` ceiling
     /// (board CL-145 / CL-160, audit N8).
     public nonisolated static let networkMatchConcurrencyLimit = 6
+    /// Minimum gap between `.matching(done:total:)` publishes (CONTACTLOGO-V).
+    /// Each publish re-renders the SwiftUI tree on the main actor; when
+    /// sources fail fast, results arrive far faster than the screen refreshes.
+    nonisolated static let matchingProgressInterval: TimeInterval = 0.1
 
     public enum Stage: Equatable { case idle, scanning, matching(done: Int, total: Int), review, applying }
     public enum Bucket { case auto, review, notFound }
 
     @Published public var stage: Stage = .idle
     @Published public var bucket: Bucket = .auto
-    @Published public var results: [MatchResult] = []
+    @Published public var results: [MatchResult] = [] {
+        // CONTACTLOGO-V — the buckets used to be computed properties, so
+        // every SwiftUI body that read them re-filtered the whole result set
+        // (3-4 full passes per redraw, on the main actor).  Rebuild them once
+        // per mutation instead.
+        didSet { rebuildBuckets() }
+    }
     @Published public var selected: Set<String> = []
     @Published public var chosenIndex: [String: Int] = [:]
     @Published public var names: [String: String] = [:]
@@ -94,14 +104,35 @@ public final class ReviewSession: ObservableObject {
     /// Defined at top level (ReviewQueueStore.swift) so it can be persisted.
     public typealias SampleDroppedContact = DroppedContactSample
 
-    public var autoAccepted: [MatchResult] { results.filter { $0.confidence == .high } }
-    public var needsReview: [MatchResult] { results.filter { $0.confidence == .medium || $0.confidence == .low } }
-    public var notFound: [MatchResult] { results.filter { $0.confidence == .skip } }
+    public private(set) var autoAccepted: [MatchResult] = []
+    public private(set) var needsReview: [MatchResult] = []
+    public private(set) var notFound: [MatchResult] = []
     /// Rows whose search was cut short by a failing source. ENGINE-CONTRACT
     /// R11.6: these are not "no logo exists", they are "we do not know yet",
     /// and a shell should mark them retryable rather than final. They stay in
     /// `notFound` as well so no row can disappear from every bucket.
-    public var needsRetry: [MatchResult] { results.filter { $0.isRetryable } }
+    public private(set) var needsRetry: [MatchResult] = []
+
+    /// Single pass over `results` that refreshes every bucket.  Called from
+    /// `results.didSet`, so readers never pay for filtering.
+    private func rebuildBuckets() {
+        var auto: [MatchResult] = []
+        var review: [MatchResult] = []
+        var missing: [MatchResult] = []
+        var retry: [MatchResult] = []
+        for result in results {
+            switch result.confidence {
+            case .high: auto.append(result)
+            case .medium, .low: review.append(result)
+            case .skip: missing.append(result)
+            }
+            if result.isRetryable { retry.append(result) }
+        }
+        autoAccepted = auto
+        needsReview = review
+        notFound = missing
+        needsRetry = retry
+    }
     /// Sources that failed at least once during the last scan.
     public var sourceFailures: [SourceFailure] {
         var seen: [SourceFailure] = []
@@ -187,6 +218,8 @@ public final class ReviewSession: ObservableObject {
         names = snapshot.names
         scanDate = snapshot.scannedAt
         scanChangeToken = snapshot.contactStoreChangeToken
+        // Explicit: this runs from `init`, so do not rely on `results.didSet`.
+        rebuildBuckets()
         totalScannedCount = snapshot.totalScannedCount ?? 0
         protectedPersonCount = snapshot.protectedPersonCount ?? 0
         businessTargetsCount = snapshot.businessTargetsCount ?? 0
@@ -656,6 +689,7 @@ public final class ReviewSession: ObservableObject {
             let maxConcurrency = Self.networkMatchConcurrencyLimit
             var indexedResults: [MatchResult?] = Array(repeating: nil, count: allTargets.count)
             var doneCount = 0
+            var lastProgressPublish = Date.distantPast
 
             let completedAll = await withTaskGroup(of: (Int, MatchResult?)?.self) { group in
                 var submitted = 0
@@ -697,7 +731,14 @@ public final class ReviewSession: ObservableObject {
 
                     indexedResults[idx] = matchResult
                     doneCount += 1
-                    self.stage = .matching(done: doneCount, total: allTargets.count)
+                    // CONTACTLOGO-V — throttle progress publishes; the final
+                    // count is always published so the UI ends on total/total.
+                    let now = Date()
+                    if doneCount == allTargets.count
+                        || now.timeIntervalSince(lastProgressPublish) >= Self.matchingProgressInterval {
+                        self.stage = .matching(done: doneCount, total: allTargets.count)
+                        lastProgressPublish = now
+                    }
 
                     if !self.cancelRequested && !Task.isCancelled && submitted < allTargets.count {
                         let nextIdx = submitted
@@ -716,6 +757,12 @@ public final class ReviewSession: ObservableObject {
                             return (nextIdx, res)
                         }
                     }
+
+                    // CONTACTLOGO-V — when child tasks finish faster than we
+                    // drain them, `group.next()` resumes immediately and this
+                    // loop monopolises the main actor.  Yield so UIKit can
+                    // process input and rendering between results.
+                    await Task.yield()
                 }
 
                 return doneCount == allTargets.count && !self.cancelRequested && !Task.isCancelled
