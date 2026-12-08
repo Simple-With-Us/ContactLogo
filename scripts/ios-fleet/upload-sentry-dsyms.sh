@@ -72,7 +72,7 @@ fi
 
 if ! command -v sentry-cli >/dev/null 2>&1; then
   log "sentry-cli not on PATH; trying official installer"
-  if ! curl -sL https://sentry.io/get-cli/ | SENTRY_CLI_VERSION="" bash >/dev/null 2>&1; then
+  if ! curl -sL https://sentry.io/get-cli/ | SENTRY_CLI_VERSION="3.4.0" bash >/dev/null 2>&1; then
     log "warning: sentry-cli install failed; continuing without upload"
     exit 0
   fi
@@ -81,6 +81,16 @@ if ! command -v sentry-cli >/dev/null 2>&1; then
 fi
 if ! command -v sentry-cli >/dev/null 2>&1; then
   log "warning: sentry-cli still missing; skipping artifact upload"
+  exit 0
+fi
+# Sentry CLI v4 renamed the command to `sentry` and changed commands and
+# flags, so a v4 binary invoked as sentry-cli exits rc=1 at startup.  The
+# installer above pins 3.4.0; assert the resolved binary really is v3.
+# The probe runs inside the condition below, so a binary that exits nonzero
+# at startup lands in the skip branch instead of aborting the script under
+# errexit.
+if ! sentry_cli_version="$(sentry-cli --version 2>/dev/null | awk '{print $NF}')" || [[ "$sentry_cli_version" != 3.* ]]; then
+  log "warning: sentry-cli 3.x required (pinned 3.4.0) but found '${sentry_cli_version:-unusable}'; skipping artifact upload"
   exit 0
 fi
 
