@@ -2,9 +2,7 @@
 
 # ContactLogo
 
-**Brand icons for your address book.**  ContactLogo looks for business contacts
-and suggests matching logos for you to review.  Approved updates can replace a
-grey monogram with a recognizable brand mark.
+ContactLogo suggests recognizable logos for business contacts so their cards are easier to spot.  Review matches before applying them, try another logo for a contact, or leave the original alone.  On the web, import a contact file and download the reviewed result.
 
 **Site:** [ContactLogo.com](https://contactlogo.com)
 **Repo:** [Simple-With-Us/ContactLogo](https://github.com/Simple-With-Us/ContactLogo)
@@ -24,6 +22,14 @@ names and are retired.  `jaywedgeworth22/BadgeBook` redirects here.
 matching from Crest, plus BadgeBook's native kit and review-first contract,
 live in `ContactLogoKit` and `apps/web/`.  Frozen originals are in `backups/`.
 Product history is in [docs/CONTACTLOGO.md](docs/CONTACTLOGO.md).
+
+## Screenshots
+
+[ContactLogo product page](https://simplewithus.com/contactlogo/) for platform availability and more context.
+
+<img src="docs/screenshots/catalog-import-review.webp" width="760" alt="ContactLogo web import and approval workflow">
+
+Import a contact file or connect Google Contacts, then review the proposed logos.
 
 ## Why it exists
 
