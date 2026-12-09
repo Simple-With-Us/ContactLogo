@@ -27,7 +27,7 @@ Product history is in [docs/CONTACTLOGO.md](docs/CONTACTLOGO.md).
 
 [ContactLogo product page](https://simplewithus.com/contactlogo/) for platform availability and more context.
 
-<img src="https://raw.githubusercontent.com/Simple-With-Us/Simple-With-Us/80606665506490320bd66b50dd3ef053a13632b2/assets/screenshots/contactlogo/import-review.webp" width="760" alt="ContactLogo web import and approval workflow">
+<img src="docs/screenshots/catalog-import-review.webp" width="760" alt="ContactLogo web import and approval workflow">
 
 Import a contact file or connect Google Contacts, then review the proposed logos.
 
