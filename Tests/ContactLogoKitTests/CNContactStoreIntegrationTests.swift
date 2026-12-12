@@ -50,16 +50,17 @@ final class CNContactStoreIntegrationTests: XCTestCase {
         // Runs even when an assertion below fails, so a red run never
         // leaves synthetic contacts behind for the next one.
         defer {
-            guard !savedIdentifiers.isEmpty else { return }
-            let cleanup = CNSaveRequest()
-            for identifier in savedIdentifiers {
-                guard let stored = try? store.unifiedContact(
-                    withIdentifier: identifier,
-                    keysToFetch: []
-                ) else { continue }
-                cleanup.delete(stored.mutableCopy() as! CNMutableContact)
+            if !savedIdentifiers.isEmpty {
+                let cleanup = CNSaveRequest()
+                for identifier in savedIdentifiers {
+                    guard let stored = try? store.unifiedContact(
+                        withIdentifier: identifier,
+                        keysToFetch: []
+                    ) else { continue }
+                    cleanup.delete(stored.mutableCopy() as! CNMutableContact)
+                }
+                try? store.execute(cleanup)
             }
-            try? store.execute(cleanup)
         }
 
         let save = CNSaveRequest()
@@ -69,7 +70,7 @@ final class CNContactStoreIntegrationTests: XCTestCase {
             contact.givenName = "Seed"
             contact.familyName = "CL189-\(index)"
             contact.organizationName = marker
-            save.add(contact)
+            save.add(contact, toContainerWithIdentifier: nil)
             seeds.append(contact)
         }
         try store.execute(save)
