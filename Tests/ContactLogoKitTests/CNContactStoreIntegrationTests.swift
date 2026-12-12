@@ -23,8 +23,15 @@ import Contacts
 /// the shared Contacts database is the developer's real address book,
 /// and this test must never write to it.  CI runs it through the
 /// `ContactLogoKitTests-iOS` scheme (see the `kit-ios-tests` job in
-/// `.github/workflows/ci.yml`) after granting Contacts access to the
-/// test bundle with `xcrun simctl privacy … grant contacts …`.
+/// `.github/workflows/ci.yml`) after granting Contacts access with
+/// `xcrun simctl privacy … grant contacts …`.
+///
+/// The test bundle is hosted in the ContactLogoiOS app (TEST_HOST in
+/// project.yml):  unhosted, the bundle runs as a bare xctest process
+/// and contactsd drops its XPC connection on every store save —
+/// CNErrorDomain code 1, on every attempt, retries included — because
+/// the daemon will not take writes from a process with no application
+/// identity.  Hosted, the store calls run as com.contactlogo.
 ///
 /// Every seeded contact carries a per-run organisation marker, so the
 /// assertions count only this run's seeds even if the simulator's
@@ -38,7 +45,7 @@ final class CNContactStoreIntegrationTests: XCTestCase {
         let granted = try await provider.requestAccess()
         guard granted else {
             throw XCTSkip(
-                "Contacts access was not granted to the test host — CI grants it with `xcrun simctl privacy <device> grant contacts com.contactlogo.kit.ios.tests` before running the ContactLogoKitTests-iOS scheme"
+                "Contacts access was not granted to the test host — CI grants it with `xcrun simctl privacy <device> grant contacts com.contactlogo` before running the ContactLogoKitTests-iOS scheme"
             )
         }
 

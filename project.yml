@@ -229,10 +229,21 @@ targets:
       - path: Tests/ContactLogoKitTests
     dependencies:
       - target: ContactLogoKit
+      # CL-189: the app is the test host (TEST_HOST below).
+      - target: ContactLogoiOS
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.contactlogo.kit.ios.tests
         GENERATE_INFOPLIST_FILE: YES
+        # CL-189: host the tests in the iOS app.  Unhosted, the bundle
+        # runs as a bare xctest process and contactsd drops its XPC
+        # connection on every CNContactStore save (CNErrorDomain code 1
+        # on every attempt in CI, retries included) — the daemon will
+        # not take writes from a process with no application identity.
+        # Hosted, the store calls run as com.contactlogo, the identity
+        # the Contacts grant and the usage string belong to.
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/ContactLogo.app/ContactLogo"
+        BUNDLE_LOADER: "$(TEST_HOST)"
         # CL-189: the CNContactStore integration test requests Contacts
         # access from inside the test bundle; without a usage string the
         # request crashes instead of prompting (CI pre-grants access with
