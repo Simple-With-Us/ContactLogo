@@ -97,6 +97,10 @@ jobs:
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
+          # The tests are hosted in the app (TEST_HOST in project.yml),
+          # so the Contacts grant that matters is the app's; grant the
+          # test bundle's id as well so an unhosted run still works.
+          xcrun simctl privacy "$UDID" grant contacts com.contactlogo
           xcrun simctl privacy "$UDID" grant contacts com.contactlogo.kit.ios.tests
 
       - name: Run ContactLogoKitTests-iOS on the simulator
