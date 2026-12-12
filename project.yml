@@ -233,6 +233,11 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.contactlogo.kit.ios.tests
         GENERATE_INFOPLIST_FILE: YES
+        # CL-189: the CNContactStore integration test requests Contacts
+        # access from inside the test bundle; without a usage string the
+        # request crashes instead of prompting (CI pre-grants access with
+        # simctl, so no prompt appears there).
+        INFOPLIST_KEY_NSContactsUsageDescription: "ContactLogo's tests seed temporary contacts to verify the scan reads the real address book."
         # Contacts.framework tests need a granted Contacts permission on
         # the simulator; CI grants it with
         #   xcrun simctl privacy <device> grant contacts <bundle-id>

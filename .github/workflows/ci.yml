@@ -64,6 +64,60 @@ jobs:
       - name: Swift tests
         run: swift test
 
+  # CL-189: actually run the release-gate scheme #299 added.  The
+  # ContactLogoKitTests-iOS scheme has existed in project.yml since
+  # #299, but no job executed it, so no test had ever run against
+  # Contacts.framework on the platform the app ships to — the seeded
+  # enumerator fake under `swift test` cannot see a key-set or
+  # enumeration regression in the real framework.  This job boots a
+  # simulator, grants Contacts access to the test bundle (the grant
+  # project.yml's test-target comment prescribes), and runs the scheme,
+  # including CNContactStoreIntegrationTests, which seeds real contacts
+  # through CNContactStore and asserts fetchCandidates returns them all.
+  kit-ios-tests:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Boot a simulator and grant Contacts access
+        id: sim
+        run: |
+          UDID="$(xcrun simctl list devices available | awk -F'[()]' '/iPhone/ {print $2; exit}')"
+          if [ -z "$UDID" ]; then
+            echo "::error::no available iPhone simulator on this runner"
+            exit 1
+          fi
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl privacy "$UDID" grant contacts com.contactlogo.kit.ios.tests
+
+      - name: Run ContactLogoKitTests-iOS on the simulator
+        run: |
+          xcodebuild test \
+            -project ContactLogo.xcodeproj \
+            -scheme ContactLogoKitTests-iOS \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath .build/DerivedData-Tests \
+            -resultBundlePath .build/TestResults.xcresult \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO
+
+      - name: Upload test results
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: kit-ios-test-results
+          path: .build/TestResults.xcresult
+          retention-days: 7
+
   # Builds the SwiftUI app shells (apps/) that `swift test` never touches,
   # because they live in an XcodeGen-generated Xcode project, not the SwiftPM
   # package. Regenerates the project from project.yml so it always reflects
