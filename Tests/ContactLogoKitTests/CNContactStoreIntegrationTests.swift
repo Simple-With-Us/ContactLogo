@@ -63,24 +63,33 @@ final class CNContactStoreIntegrationTests: XCTestCase {
             }
         }
 
-        let save = CNSaveRequest()
         var seeds: [CNMutableContact] = []
         for index in 0..<seedCount {
             let contact = CNMutableContact()
             contact.givenName = "Seed"
             contact.familyName = "CL189-\(index)"
             contact.organizationName = marker
-            save.add(contact, toContainerWithIdentifier: nil)
             seeds.append(contact)
         }
-        try store.execute(save)
-        savedIdentifiers = seeds.map(\.identifier)
+        // A fresh CNSaveRequest per attempt:  re-executing one that a
+        // dying connection may have half-applied is not safe to reason
+        // about, while rebuilding it from the same seeds is.
+        savedIdentifiers = try await withContactsRetry {
+            let save = CNSaveRequest()
+            for contact in seeds {
+                save.add(contact, toContainerWithIdentifier: nil)
+            }
+            try store.execute(save)
+            return seeds.map(\.identifier)
+        }
         XCTAssertEqual(
             Set(savedIdentifiers).count, seedCount,
             "the store did not assign a distinct identifier to every seeded contact"
         )
 
-        let candidates = try await provider.fetchCandidates()
+        let candidates = try await withContactsRetry {
+            try await provider.fetchCandidates()
+        }
         let returned = candidates.filter { $0.organization == marker }
 
         XCTAssertEqual(
@@ -96,6 +105,36 @@ final class CNContactStoreIntegrationTests: XCTestCase {
             Set(returned.map(\.id)), Set(savedIdentifiers),
             "fetchCandidates() must return the very contacts the store was seeded with, by identifier"
         )
+    }
+
+    /// contactsd on a freshly booted simulator can drop the first XPC
+    /// connection mid-save — "service connection to
+    /// com.apple.contactsd was interrupted", surfacing as CNErrorDomain
+    /// code 1 (communication error).  That is exactly what the first CI
+    /// run of this test hit, 88 ms into the seed save, while every other
+    /// suite passed.  The failure is transient — the daemon is still
+    /// finishing its first-boot setup — so a store operation gets a few
+    /// attempts with a pause between them before the error is treated
+    /// as real.  Any other error propagates immediately.
+    private func withContactsRetry<T>(
+        _ operation: () async throws -> T
+    ) async throws -> T {
+        var lastError: Error?
+        for attempt in 0..<5 {
+            do {
+                return try await operation()
+            } catch {
+                let nsError = error as NSError
+                guard nsError.domain == CNErrorDomain, nsError.code == 1 else {
+                    throw error
+                }
+                lastError = error
+                if attempt < 4 {
+                    try await Task.sleep(nanoseconds: 1_000_000_000)
+                }
+            }
+        }
+        throw lastError ?? NSError(domain: CNErrorDomain, code: 1)
     }
     #endif
 }
