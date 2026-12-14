@@ -194,11 +194,16 @@ export function cdnCandidateUrls(domain: string): LogoHit[] {
       kind: "icon",
     });
   }
-  out.push({
-    src: `https://logo.clearbit.com/${encodeURIComponent(domain)}?size=512`,
-    source: "clearbit",
-    kind: "icon",
-  });
+  // Clearbit is deliberately NOT a candidate any more.  HubSpot sunset the
+  // public Logo API (logo.clearbit.com) on 2025-12-08 and the host no longer
+  // answers, so every fetch to it fails.  In the first-party cache that one
+  // dead candidate poisoned the whole lookup: resolveLogo treated any single
+  // upstream error as an upstream failure, so domains whose remaining sources
+  // definitively answered "no logo" came back 503 instead of 404 -- 3,417
+  // Sentry events (CONTACTLOGO-D), mostly obscure personal domains from
+  // contact scans, which have no logo anywhere.  The "clearbit" source name
+  // stays in LogoSourceName / licenseForSource / sourceLabel for records
+  // cached before the sunset.
   out.push({
     src: `https://t1.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://${encodeURIComponent(domain)}&size=256`,
     source: "google",

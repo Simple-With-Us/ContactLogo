@@ -270,7 +270,9 @@ test("candidateUrls provides high-res sources and avoids unknown simpleicons", a
   // sources.test.ts for why an unusable candidate must not be ranked.
   assert.equal(known.some((c) => c.source === "brandfetch"), false);
   assert.equal(known.some((c) => c.source === "logodev"), false);
-  assert.equal(known.some((c) => c.source === "clearbit"), true);
+  // Clearbit is never a candidate: its public Logo API was sunset on
+  // 2025-12-08 and the host no longer answers (CONTACTLOGO-D).
+  assert.equal(known.some((c) => c.source === "clearbit"), false);
   assert.equal(known.some((c) => c.source === "google"), true);
 
   const unknown = candidateUrls("random-local-bakery.com");
@@ -278,7 +280,7 @@ test("candidateUrls provides high-res sources and avoids unknown simpleicons", a
   assert.equal(unknown.some((c) => c.source === "ticker"), false);
   assert.equal(unknown.some((c) => c.source === "brandfetch"), false);
   assert.equal(unknown.some((c) => c.source === "logodev"), false);
-  assert.equal(unknown.some((c) => c.source === "clearbit"), true);
+  assert.equal(unknown.some((c) => c.source === "clearbit"), false);
   assert.equal(unknown.some((c) => c.source === "google"), true);
 });
 

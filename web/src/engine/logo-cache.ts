@@ -236,12 +236,17 @@ export async function resolveLogo(
 
   const ranked = cdnCandidateUrls(domain);
   let sawError = false;
+  let sawDefinitive = false;
   for (const hit of ranked) {
     const got = await fetchOne(domain, hit, fetchImpl);
     if (got === "error") {
       sawError = true;
       continue;
     }
+    // Any non-error outcome is a definitive answer from that source: a hit,
+    // or an answered "no logo" (404, non-image body, fallback tile).  One
+    // broken source must not override the sources that did answer.
+    sawDefinitive = true;
     if (!got) continue;
     const retrievedAt = new Date().toISOString();
     const record: LogoCacheHit = {
@@ -258,7 +263,12 @@ export async function resolveLogo(
     return { status: "hit", record };
   }
 
-  if (sawError && ranked.length > 0) return { status: "upstream-error" };
+  // 503 is reserved for a genuine total upstream failure: every candidate
+  // errored and none answered.  If at least one source answered definitively
+  // and none had a logo, this is a miss (404) -- and it is cached as one, so
+  // a single dead upstream can no longer turn every no-logo domain into an
+  // uncached 503 on every scan (CONTACTLOGO-D).
+  if (sawError && !sawDefinitive && ranked.length > 0) return { status: "upstream-error" };
   memorySet(domain, { kind: "miss", expiresAt: Date.now() + MISS_TTL_MS });
   return { status: "miss" };
 }
