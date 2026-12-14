@@ -262,11 +262,6 @@ function cdnCandidateUrls(domain) {
     });
   }
   out.push({
-    src: `https://logo.clearbit.com/${encodeURIComponent(domain)}?size=512`,
-    source: "clearbit",
-    kind: "icon"
-  });
-  out.push({
     src: `https://t1.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://${encodeURIComponent(domain)}&size=256`,
     source: "google",
     kind: "icon"
@@ -606,12 +601,14 @@ async function resolveLogo(domain, fetchImpl = fetch) {
   if (cached?.kind === "miss") return { status: "miss" };
   const ranked = cdnCandidateUrls(domain);
   let sawError = false;
+  let sawDefinitive = false;
   for (const hit of ranked) {
     const got = await fetchOne(domain, hit, fetchImpl);
     if (got === "error") {
       sawError = true;
       continue;
     }
+    sawDefinitive = true;
     if (!got) continue;
     const retrievedAt = (/* @__PURE__ */ new Date()).toISOString();
     const record = {
@@ -627,7 +624,7 @@ async function resolveLogo(domain, fetchImpl = fetch) {
     memorySet(domain, { kind: "hit", record });
     return { status: "hit", record };
   }
-  if (sawError && ranked.length > 0) return { status: "upstream-error" };
+  if (sawError && !sawDefinitive && ranked.length > 0) return { status: "upstream-error" };
   memorySet(domain, { kind: "miss", expiresAt: Date.now() + MISS_TTL_MS });
   return { status: "miss" };
 }
