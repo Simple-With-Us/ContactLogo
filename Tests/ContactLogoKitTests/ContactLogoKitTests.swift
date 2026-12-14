@@ -1,3 +1,4 @@
+// Gate proof (Dec 14, 2026): comment-only change with no behavior change.  It verifies a fully green PR still merges under the expanded required-check set on main.
 import XCTest
 @testable import ContactLogoKit
 
