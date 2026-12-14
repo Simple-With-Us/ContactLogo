@@ -400,13 +400,14 @@ test("CL-18: isFallbackTile does not flag a normal-sized asset on byte size alon
 
 test("CL-18: candidateUrls still returns a ranked list when a tile would be dropped", () => {
   // Tile detection happens at fetch time in embedSrc/composeFromUrl, not here.
-  // Brandfetch is no longer offered without a credential, so clearbit leads for
-  // an unknown brand and is deliberately medium tier.
+  // Brandfetch is no longer offered without a credential, and Clearbit's
+  // public Logo API was sunset on 2025-12-08 (the host no longer answers), so
+  // google leads for an unknown brand and is deliberately medium tier.
   const hits = candidateUrls("zzqx-nonexistent-brand-xyz.com");
   assert.ok(hits.length > 0);
   assert.equal(hits[0]?.source, "cache");
-  assert.equal(hits[0]?.proxied, "clearbit");
-  assert.equal(hits.some((h) => h.source === "clearbit"), true);
+  assert.equal(hits[0]?.proxied, "google");
+  assert.equal(hits.some((h) => h.source === "clearbit"), false);
   assert.equal(hits.some((h) => h.source === "brandfetch"), false);
 });
 
@@ -642,10 +643,11 @@ test("CDN credentials: an unusable provider is not offered at all", () => {
   // stays pre-checked while pointing at an HTML page.
   //
   // Consequence worth knowing: with no credentials, a domain with no curated
-  // mark now tops out at medium, because clearbit is deliberately not high
-  // tier. Fewer contacts are pre-checked, which is the honest outcome.
+  // mark now tops out at medium, because the google favicon source is
+  // deliberately not high tier. Fewer contacts are pre-checked, which is the
+  // honest outcome.
   assert.equal(candidateUrls("apple.com")[0]?.source, "cache");
   assert.equal(candidateUrls("apple.com")[0]?.proxied, "simpleicons");
   assert.equal(candidateUrls("some-agency-with-no-icon.com")[0]?.source, "cache");
-  assert.equal(candidateUrls("some-agency-with-no-icon.com")[0]?.proxied, "clearbit");
+  assert.equal(candidateUrls("some-agency-with-no-icon.com")[0]?.proxied, "google");
 });

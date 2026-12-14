@@ -62,7 +62,7 @@ test("a cache wrapper inherits the proxied source's R11.2 tier", () => {
 
   const unknown = candidateUrls("zzqx-nonexistent-brand-xyz.com")[0];
   assert.ok(unknown);
-  assert.equal(unknown.proxied, "clearbit");
+  assert.equal(unknown.proxied, "google");
   assert.equal(assetTier(unknown, "website"), "medium");
 });
 
@@ -173,4 +173,49 @@ test("GET /api/logo/:email is 400 and stores nothing", async () => {
   resetLogoMemoryCache();
   const res = await handleLogoGet(new Request("https://contactlogo.com/api/logo/ada@apple.com"));
   assert.equal(res.status, 400);
+});
+
+test("resolveLogo: one erroring source does not turn a definitive miss into upstream-error", async () => {
+  resetLogoMemoryCache();
+  // CONTACTLOGO-D regression: the sunset Clearbit host errored on every
+  // lookup while Google/DDG definitively answered 404, and resolveLogo
+  // mapped the whole lookup to 503.  A single broken source must not
+  // override sources that answered.
+  const result = await withMockFetch(
+    (async (input: RequestInfo | URL) => {
+      const href = String(input);
+      if (href.includes("t1.gstatic.com")) throw new TypeError("Failed to fetch");
+      return new Response("", { status: 404 });
+    }) as typeof fetch,
+    () => resolveLogo("zzqx-nonexistent-brand-xyz.com"),
+  );
+  assert.equal(result.status, "miss");
+});
+
+test("resolveLogo: upstream-error only when every source errors", async () => {
+  resetLogoMemoryCache();
+  const result = await withMockFetch(
+    (async () => {
+      throw new TypeError("Failed to fetch");
+    }) as typeof fetch,
+    () => resolveLogo("zzqx-nonexistent-brand-xyz.com"),
+  );
+  assert.equal(result.status, "upstream-error");
+});
+
+test("GET /api/logo/:domain is 404, not 503, when one source errors and the rest miss", async () => {
+  resetLogoMemoryCache();
+  await withMockFetch(
+    (async (input: RequestInfo | URL) => {
+      const href = String(input);
+      if (href.includes("t1.gstatic.com")) throw new TypeError("Failed to fetch");
+      return new Response("", { status: 404 });
+    }) as typeof fetch,
+    async () => {
+      const res = await handleLogoGet(
+        new Request("https://contactlogo.com/api/logo/zzqx-nonexistent-brand-xyz.com"),
+      );
+      assert.equal(res.status, 404);
+    },
+  );
 });
