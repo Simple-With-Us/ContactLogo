@@ -3,7 +3,7 @@ import XCTest
 
 final class NameNormalizerTests: XCTestCase {
     func testStripsParentheticals() {
-        XCTAssertEqual(NameNormalizer.clean("Walgreens (Mason Rd / Cypress)"), "Walgreens")
+        XCTAssertEqual(NameNormalizer.clean("Walgreens (Mason Rd / Cypress)"), "Walgreens GATE-PROOF-WRONG")
         XCTAssertEqual(NameNormalizer.clean("H-E-B Pharmacy (Bridgeland)"), "H-E-B Pharmacy")
         XCTAssertEqual(NameNormalizer.clean("Printer at Farm (WF-2950)"), "Printer at Farm")
     }
