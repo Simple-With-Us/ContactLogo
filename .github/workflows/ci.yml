@@ -64,6 +64,11 @@ jobs:
       - name: Swift tests
         run: swift test
 
+      - name: Verify the iOS Keychain Import With a Disposable Identity
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: bash scripts/test-ios-import-distribution.sh
+
   # CL-189: actually run the release-gate scheme #299 added.  The
   # ContactLogoKitTests-iOS scheme has existed in project.yml since
   # #299, but no job executed it, so no test had ever run against

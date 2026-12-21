@@ -154,8 +154,8 @@ jobs:
           curl -fsSL "https://github.com/sparkle-project/Sparkle/releases/download/${sparkle_version}/Sparkle-${sparkle_version}.tar.xz" \
             -o "$RUNNER_TEMP/sparkle.tar.xz"
           # Pin the archive used by both the production and credential-free appcast paths.
-          [ "$sparkle_version" = 2.10.1 ] || { echo "::error::Update the pinned Sparkle tools digest for $sparkle_version"; exit 1; }
-          echo "1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27  $RUNNER_TEMP/sparkle.tar.xz" | shasum -a 256 -c -
+          [ "$sparkle_version" = 2.11.0 ] || { echo "::error::Update the pinned Sparkle tools digest for $sparkle_version"; exit 1; }
+          echo "34940e60a4f8a0b1c3bcbb8a6ecc15a0708b55d0b667e9a3bfc732df354bb89e  $RUNNER_TEMP/sparkle.tar.xz" | shasum -a 256 -c -
           tar -xf "$RUNNER_TEMP/sparkle.tar.xz" -C "$RUNNER_TEMP/sparkle-tools"
           top="$(tar -tf "$RUNNER_TEMP/sparkle.tar.xz" | head -1 | cut -d/ -f1)"
           [ -x "$RUNNER_TEMP/sparkle-tools/$top/bin/generate_appcast" ] || {
