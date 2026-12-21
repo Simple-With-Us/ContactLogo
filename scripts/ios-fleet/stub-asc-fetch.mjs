@@ -41,8 +41,7 @@ function linksFor() {
 }
 
 function json(obj, status = 200) {
-  const text = JSON.stringify(obj);
-  return { ok: status >= 200 && status < 300, status, text: async () => text };
+  return new Response(JSON.stringify(obj), { status, headers: { "Content-Type": "application/json" } });
 }
 
 globalThis.fetch = async (url) => {
