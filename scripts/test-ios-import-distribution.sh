@@ -44,10 +44,15 @@ mock_import() {
 }
 mock_import "$password" 0
 [[ "$(cat operations)" == $'create-keychain\nunlock-keychain\nimport\nset-key-partition-list' ]]
-if mock_import "$password" 1; then exit 8; fi
+if mock_import "$password" 1 2>error; then exit 8; fi
+grep -Fq 'operation failed (import)' error
 [[ "$(tail -1 operations)" == import ]]
-if mock_import "$password"$'\nextra' 0; then exit 9; fi
-if mock_import "$password\"" 0; then exit 10; fi
+for bad in "" "$password"$'\nextra' "$password\""; do
+  if mock_import "$bad" 0 2>error; then exit 9; fi
+  [[ "$(cat error)" == 'Missing or invalid IOS_DIST_P12_PASSWORD on stdin.' ]]
+done
+if bash "$helper" "$p12" "$keychain" </dev/null 2>error; then exit 10; fi
+[[ "$(cat error)" == 'Missing or invalid IOS_DIST_P12_PASSWORD on stdin.' ]]
 
 if [[ "$(uname -s)" == Darwin ]]; then
   [[ "${RUNNER_ENVIRONMENT:-}" == github-hosted && "${GITHUB_ACTIONS:-}" == true ]] || exit 11
