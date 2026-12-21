@@ -38,6 +38,19 @@ case "$1" in
 esac
 SH
 chmod 700 bin/security
+# Neither file operand may be treated as an option.  Reject it before the
+# first keychain operation, even when the input file exists.
+reject_path() {
+  local status=0
+  builtin printf '%s\n' "$password" |
+    PATH="$temp/bin:$PATH" expected="$password" fail_import=0 bash "$helper" "$1" "$2" || status=$?
+  [[ "$status" == 2 && ! -e operations ]]
+}
+printf 'fixture\n' > ./-identity.p12
+reject_path "$p12" -destination.keychain-db
+reject_path -identity.p12 "$keychain"
+reject_path "$p12" ""
+
 mock_import() {
   builtin printf '%s\n' "$1" |
     PATH="$temp/bin:$PATH" expected="$password" fail_import="$2" bash "$helper" "$p12" "$keychain"
