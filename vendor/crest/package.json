@@ -14,7 +14,7 @@
   "sideEffects": false,
   "type": "module",
   "overrides": {
-    "nf3": "0.4.3",
+    "nf3": "0.4.4",
     "typescript-eslint": {
       "typescript": "$typescript"
     }
