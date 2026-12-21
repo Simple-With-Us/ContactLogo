@@ -221,6 +221,7 @@ jobs:
                    scripts/ios-fleet/test-fixed-version.sh scripts/ios-fleet/test-plan-build-only.sh \
                    scripts/ios-fleet/test-ensure-tf-ready.sh \
                    scripts/ios-fleet/test-ios-testflight-post-sync-contract.sh \
+                   scripts/ios-fleet/test-archive-lock.sh \
                    scripts/ios-collect-ship-logs.sh scripts/ios-stage-asc-key.sh \
                    scripts/mac-appstore-gm-prepare.sh scripts/mac-export-appstore-pkg.sh \
                    scripts/mac-install-appstore-profiles.sh scripts/ios-fleet-pin.sh; do
@@ -238,6 +239,18 @@ jobs:
           bash scripts/ios-fleet/test-asc-credentials.sh
           node --test scripts/ios-fleet/test-asc-credentials.mjs
           node --test scripts/ios-fleet/test-asc-key.test.mjs
+
+      # The App Store Connect client's boundary handling:  the log allowlist for
+      # ASC errors, strict pagination cursors, bounded and validated responses,
+      # origin pinning with no redirect following, the credential scan of
+      # release notes, per-item isolation, and the archive lock.  Fully offline:
+      # no network (the transport suite points the client at 127.0.0.1), no
+      # credentials (a throwaway key is generated per run).
+      - name: App Store Connect client boundary tests (offline)
+        run: |
+          node --test scripts/ios-fleet/test-asc-client-hardening.test.mjs
+          node --test scripts/ios-fleet/test-asc-client-transport.test.mjs
+          bash scripts/ios-fleet/test-archive-lock.sh
 
       # The fleet's version-numbering rules (AFC-517):  the marketing version
       # is the next patch on the app's train and the build number is

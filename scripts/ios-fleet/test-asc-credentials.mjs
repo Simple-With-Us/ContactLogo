@@ -51,7 +51,15 @@ function run(env) {
     });
     server.listen(0, "127.0.0.1", () => {
       const url = `http://127.0.0.1:${server.address().port}/v1/apps`;
-      const base = { PATH: process.env.PATH, HOME: home, FLEET_SECRETS: fake };
+      // ASC_API_BASE pins the origin the credential may reach: the client
+      // resolves every path against it and refuses any other origin, so the
+      // local server has to be that pinned origin.
+      const base = {
+        PATH: process.env.PATH,
+        HOME: home,
+        FLEET_SECRETS: fake,
+        ASC_API_BASE: `http://127.0.0.1:${server.address().port}`
+      };
       const child = spawn(process.execPath, [script, "GET", url], { env: { ...base, ...env }, stdio: ["ignore", "pipe", "pipe"] });
       child.stdout.resume();
       let stderr = "";
