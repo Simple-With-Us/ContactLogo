@@ -2,7 +2,7 @@
 # GitHub-hosted macos-latest ships from this copy, not /Users/jay/apps/ios-fleet.
 # Refresh with: bash scripts/ios-fleet-pin.sh --update  (then land it in a PR)
 23c72cdc3939e6c08f05cb03542c94cb32e84d1b43aacf4ec44b6a4840a44b09  ship-testflight.sh
-bc0865cc7785fe46312cb0e0cacfa2750cdef3c432d88efc91172888d8929882  asc-api.mjs
+b9ea0d7168ac1cb8450f17d7a2112199801f74f7c98bb8b87411e2a4795cb0fe  asc-api.mjs
 95435f6a814d51fd002c679f55a5d0239478f2c6c2eed35a35f62f975d17c4d0  asc-key.mjs
 ccc13ff4d94bf551aa9ead60e20520710fc807e53746217aa857fd2ef292e9ad  apps.json
 fe5b265efe2c2ec78295918fd8bc5fc2eee8ed7c921838de4ef667bb6c512747  scheduled-ship-gate.sh
